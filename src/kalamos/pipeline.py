@@ -19,7 +19,7 @@ from . import __version__
 from .backends import REGISTRY, Backend, BackendUnavailable
 from .checks import PageScore, Thresholds, score_page
 from .postprocess import clean
-from .recover import append_recovered, missing_lines, repeated_lines
+from .recover import append_recovered, body_text, missing_lines, repeated_lines
 from .reference import text_layer
 
 DEFAULT_BACKENDS = ("docling", "marker", "mineru")
@@ -107,7 +107,8 @@ def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str]
     md = clean(md)
     # The verdict is on the backend's own output. Recovered text is added only
     # afterwards, so it can never turn a lossy conversion into a pass.
-    score = score_page(page, reference[page - 1], md, thresholds)
+    score = score_page(page, reference[page - 1], md, thresholds,
+                       body=body_text(reference[page - 1], skip))
     lines = missing_lines(reference[page - 1], md, skip) if recover else []
     return Attempt(name, append_recovered(md, lines), score, len(lines))
 

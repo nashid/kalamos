@@ -31,6 +31,17 @@ def repeated_lines(reference_pages: list[str], min_pages: int = 3) -> set[str]:
     return {k for k, n in seen.items() if n >= need and k}
 
 
+def is_furniture(line: str, skip: set[str]) -> bool:
+    """A running header or footer, or a line holding only a page number."""
+    toks = tokens(line)
+    return bool(toks) and (_line_key(line) in skip or all(t.isdigit() for t in toks))
+
+
+def body_text(reference: str, skip: set[str]) -> str:
+    """The page without its running headers, footers and page numbers."""
+    return "\n".join(l for l in reference.splitlines() if not is_furniture(l, skip))
+
+
 def missing_lines(reference: str, markdown: str, skip: set[str] = frozenset(),
                   min_missing: float = 0.6) -> list[str]:
     have = bag(tokens(markdown, markdown=True))

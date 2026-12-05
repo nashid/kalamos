@@ -161,3 +161,45 @@ def test_page_number_and_stamp_in_the_gutter_do_not_merge_the_columns():
     body = [t for t in order if t[0] in "LR"]
     assert body == [b.text for b in left] + [b.text for b in right]
     assert order[-1] == stamp.text
+
+
+# --- Hyphenation markers that PDF producers leave in the text ---------------
+
+def test_hyphenation_markers_inside_words_are_joined():
+    """Elsevier PDFs leave U+0002 where a word was hyphenated ("li\\x02braries"),
+    other producers a soft hyphen or U+FFFE. Converters print the whole word,
+    so the reference must not split it."""
+    from kalamos.text import tokens
+    for marker in ("\x02", "­", "￾"):
+        assert tokens("digital li%sbraries" % marker) == ["digital", "libraries"]
+        assert tokens("li%s\nbraries" % marker) == ["libraries"]
+
+
+# --- Running headers and page numbers ------------------------------------------
+
+def test_dropping_running_headers_and_page_numbers_is_not_a_loss(tmp_path, fake):
+    """Converters remove running headers, footers and page numbers on purpose.
+    On a page with little body text those words weigh enough to fail the
+    coverage check unless the checker discounts them too."""
+    from fpdf import FPDF
+
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(False)
+    header = "Information and Software Technology 53 (2011) 625-637 Zhang et al."
+    bodies = [" ".join(sentences(2, seed=90 + i)) for i in range(4)]
+    for i, body in enumerate(bodies):
+        pdf.add_page()
+        pdf.set_font("Helvetica", size=8)
+        pdf.set_xy(20, 10)
+        pdf.cell(170, 5, header)
+        pdf.set_xy(100, 285)
+        pdf.cell(10, 5, str(625 + i))
+        pdf.set_font("Helvetica", size=10)
+        pdf.set_xy(20, 30)
+        pdf.multi_cell(170, 5, body)
+    path = tmp_path / "headers.pdf"
+    pdf.output(str(path))
+
+    body_only = fake("engine", lambda p, ref: bodies[p - 1])
+    doc = convert(path, backends=[body_only])
+    assert [r.chosen.backend for r in doc.pages] == ["engine"] * 4, doc.report()

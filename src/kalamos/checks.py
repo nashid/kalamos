@@ -132,8 +132,16 @@ def missing_words(ref: list[str], out: list[str]) -> list[str]:
 
 
 def score_page(page: int, reference: str, markdown: str,
-               thresholds: Thresholds = Thresholds()) -> PageScore:
-    ref = tokens(reference)
+               thresholds: Thresholds = Thresholds(), body: str | None = None) -> PageScore:
+    """Score one converted page.
+
+    ``body`` is the page without running headers, footers and page numbers,
+    which converters drop on purpose; coverage and order are measured against
+    it. Precision is measured against the whole page, so keeping a header is not
+    counted as invented text either.
+    """
+    whole = tokens(reference)
+    ref = tokens(body) if body is not None else whole
     out = tokens(markdown, markdown=True)
     b64 = len(_BASE64_IMAGE.findall(markdown))
     rt = run_together(markdown)
@@ -150,7 +158,7 @@ def score_page(page: int, reference: str, markdown: str,
             s.problems.append("empty output")
         return s
     s.coverage = coverage(ref, out)
-    s.precision = precision(ref, tokens(strip_math(markdown), markdown=True))
+    s.precision = precision(whole, tokens(strip_math(markdown), markdown=True))
     s.order = order(ref, out)
     s.missing = missing_words(ref, out)
     if s.coverage < thresholds.min_coverage:

@@ -6,6 +6,9 @@ import unicodedata
 from collections import Counter
 
 _HYPHEN_BREAK = re.compile(r"(\w)-\s*\n\s*(\w)")
+# Markers that PDF producers leave where a word was hyphenated: U+0002 (seen in
+# Elsevier PDFs), the soft hyphen, and pdfium's U+FFFE.
+_HYPHEN_MARK = re.compile("(\\w)[\u0002\u00ad\ufffe]\\s*(\\w)")
 _TOKEN = re.compile(r"[^\W_]+")
 _MD_IMAGE = re.compile(r"!\[[^\]]*\]\(data:[^)]*\)")
 _MD_LINK = re.compile(r"\]\([^)]*\)")
@@ -17,6 +20,7 @@ _MATH = re.compile(r"\$\$.*?\$\$|\\\[.*?\\\]|\\\(.*?\\\)|(?<![\w$])\$[^$\n]+?\$(
 def normalize(text: str) -> str:
     """NFKC fold (which also splits ligatures), lower case, and rejoin words
     hyphenated across a line break."""
+    text = _HYPHEN_MARK.sub(r"\1\2", text)
     text = unicodedata.normalize("NFKC", text)
     text = _HYPHEN_BREAK.sub(r"\1\2", text)
     return text.casefold()
