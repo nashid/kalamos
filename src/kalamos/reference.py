@@ -9,6 +9,7 @@ reading-order heuristics used by docling and marker.
 """
 from __future__ import annotations
 
+import ctypes
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -255,3 +256,41 @@ def text_layer(pdf: str | Path) -> list[str]:
         return pages
     finally:
         doc.close()
+
+
+def _bounds(obj) -> tuple[float, float, float, float]:
+    """Bounds of a page object; the raw call works in pypdfium2 4 and 5."""
+    l, b, r, t = (ctypes.c_float() for _ in range(4))
+    pdfium_c.FPDFPageObj_GetBounds(obj.raw, l, b, r, t)
+    return l.value, b.value, r.value, t.value
+
+
+def embedded_ocr_pages(pdf: str | Path, min_image: float = 0.7) -> list[bool]:
+    """Per page, whether the text layer is an OCR reading laid over a scan.
+
+    Scanner software draws the scan as one image covering the page and lays
+    its OCR reading over it as invisible text (render mode 3). Both must hold:
+    typeset pages also carry invisible text, inside figures for instance.
+    """
+    doc = pdfium.PdfDocument(str(pdf))
+    flags = []
+    try:
+        for page in doc:
+            left, bottom, right, top = page.get_bbox()
+            area = max((right - left) * (top - bottom), 1.0)
+            total = invisible = 0
+            covered = 0.0
+            for obj in page.get_objects(max_depth=15):
+                if obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+                    l, b, r, t = _bounds(obj)
+                    w = max(0.0, min(r, right) - max(l, left))
+                    h = max(0.0, min(t, top) - max(b, bottom))
+                    covered = max(covered, w * h / area)
+                elif obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
+                    total += 1
+                    mode = pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw)
+                    invisible += mode == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE
+            flags.append(covered >= min_image and total > 0 and invisible / total >= 0.5)
+    finally:
+        doc.close()
+    return flags

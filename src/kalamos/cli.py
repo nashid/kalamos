@@ -52,8 +52,8 @@ def cmd_convert(a) -> int:
     rep = doc.report()
     if a.report:
         doc.write_report(a.report)
-    print("kalamos: %d pages, %d passed, %d unverifiable, %d failed; backends used %s"
-          % (rep["pages"], rep["passed"], rep["unverifiable"], rep["failed"],
+    print("kalamos: %d pages, %d passed, %d cross-checked against OCR, %d unverifiable, %d failed; backends used %s"
+          % (rep["pages"], rep["passed"], rep["cross_checked"], rep["unverifiable"], rep["failed"],
              json.dumps(rep["backends_used"])), file=sys.stderr)
     for name, why in rep["backends_skipped"].items():
         print("kalamos: skipped %s: %s" % (name, why), file=sys.stderr)

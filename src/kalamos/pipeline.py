@@ -7,6 +7,10 @@ page that passes is settled; the rest go to the next backend. A page that no
 backend passes takes the best attempt, ranked by coverage and then order, and is
 marked as failed in the report. The text layer is the last resort, so every page
 receives the words that its PDF stores.
+
+A page with no text layer (a scan) is checked against an independent OCR
+reading instead, when Tesseract is installed. Such a page can at best be
+cross-checked, and nothing is recovered into it from the OCR reading.
 """
 from __future__ import annotations
 
@@ -18,11 +22,12 @@ from typing import Iterable, Mapping
 from . import __version__
 from .backends import REGISTRY, Backend, BackendUnavailable
 from .checks import PageScore, Thresholds, score_page
+from . import ocr
 from .garble import garbled, without_garbled_lines
 from .text import tokens
 from .postprocess import clean
 from .recover import append_recovered, body_text, missing_lines, repeated_lines
-from .reference import text_layer
+from .reference import embedded_ocr_pages, text_layer
 
 DEFAULT_BACKENDS = ("docling", "marker", "mineru")
 
@@ -56,13 +61,17 @@ class PageResult:
     page: int
     chosen: Attempt
     attempts: list[Attempt] = field(default_factory=list)
+    reference: str = "text layer"  # or "embedded ocr", "ocr", "none"
+    notes: list[str] = field(default_factory=list)
 
     @property
     def status(self) -> str:
         s = self.chosen.score
         if s is None or not s.passed:
             return "failed"
-        return "passed" if s.verifiable else "unverifiable"
+        if not s.verifiable:
+            return "unverifiable"
+        return "passed" if self.reference == "text layer" else "cross-checked"
 
 
 @dataclass
@@ -90,12 +99,15 @@ class Document:
             "pdf": self.pdf.name,
             "pages": len(self.pages),
             "passed": status.count("passed"),
+            "cross_checked": status.count("cross-checked"),
             "unverifiable": status.count("unverifiable"),
             "failed": status.count("failed"),
             "backends_used": used,
             "backends_skipped": self.skipped,
             "page_results": [
                 {"page": r.page, "status": r.status, "chosen": r.chosen.backend,
+                 "reference": r.reference,
+                 **({"notes": r.notes} if r.notes else {}),
                  "attempts": [a.as_dict() for a in r.attempts]}
                 for r in self.pages],
         }
@@ -105,8 +117,12 @@ class Document:
 
 
 def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str],
-             thresholds: Thresholds, recover: bool, junk: bool = False) -> Attempt:
+             thresholds: Thresholds, recover: bool, junk: bool = False,
+             self_check: bool = False) -> Attempt:
     md = clean(md)
+    if self_check:
+        # The output is the reference itself: a match would prove nothing.
+        return Attempt(name, md, score_page(page, "", md, thresholds), 0)
     if junk:
         # The text layer is garbled: nothing to check against, nothing to
         # recover, and the text layer itself is no fallback.
@@ -145,6 +161,31 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
         wanted = list(range(1, len(reference) + 1))
     if any(p < 1 or p > len(reference) for p in wanted):
         raise ValueError("page out of range 1 to %d" % len(reference))
+    source = {p: "text layer" for p in wanted}
+    notes: dict[int, list[str]] = {p: [] for p in wanted}
+    embedded = embedded_ocr_pages(pdf)
+    for p in wanted:
+        if embedded[p - 1] and p not in junk:
+            source[p] = "embedded ocr"
+            notes[p].append("the text layer is an invisible OCR reading laid over a scan")
+            continue
+        if p in junk or len(tokens(reference[p - 1])) >= thresholds.min_reference_words:
+            continue
+        if ocr.tesseract() is None:
+            source[p] = "none"
+            notes[p].append("no text layer; install tesseract to cross-check this page")
+            continue
+        try:
+            read = without_garbled_lines(ocr.ocr_page(pdf, p))
+        except Exception as exc:
+            source[p] = "none"
+            notes[p].append("no text layer and OCR failed: %s" % exc)
+            continue
+        if len(tokens(read)) >= thresholds.min_reference_words:
+            reference[p - 1] = read
+            source[p] = "ocr"
+        else:
+            source[p] = "none"
     skip = repeated_lines(reference)
     attempts: dict[int, list[Attempt]] = {p: [] for p in wanted}
     pending = list(wanted)
@@ -183,8 +224,9 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
                 attempts[p].append(Attempt(backend.name, error="no output for page"))
                 still.append(p)
                 continue
-            a = _attempt(backend.name, out[p], p, reference, skip, thresholds, recover,
-                         junk=p in junk)
+            a = _attempt(backend.name, out[p], p, reference, skip, thresholds,
+                         recover and source[p] == "text layer", junk=p in junk,
+                         self_check=backend.name == "textlayer" and source[p] == "embedded ocr")
             attempts[p].append(a)
             if not (a.score and a.score.passed):
                 still.append(p)
@@ -194,5 +236,5 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
     for p in wanted:
         tried = attempts[p]
         best = max(tried, key=Attempt.rank) if tried else Attempt("none", error="no backend ran")
-        results.append(PageResult(p, best, tried))
+        results.append(PageResult(p, best, tried, source[p], notes[p]))
     return Document(pdf, results, skipped)
