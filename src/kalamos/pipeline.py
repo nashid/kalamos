@@ -137,7 +137,12 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
     # an engine nor recovered into its output.
     reference = [t if i + 1 in junk else without_garbled_lines(t)
                  for i, t in enumerate(raw_layer)]
-    wanted = sorted(set(pages)) if pages else list(range(1, len(reference) + 1))
+    if pages is not None:
+        wanted = sorted(set(pages))
+        if not wanted:
+            raise ValueError("no pages requested")
+    else:
+        wanted = list(range(1, len(reference) + 1))
     if any(p < 1 or p > len(reference) for p in wanted):
         raise ValueError("page out of range 1 to %d" % len(reference))
     skip = repeated_lines(reference)

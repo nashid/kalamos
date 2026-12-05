@@ -21,13 +21,23 @@ def _thresholds(a) -> Thresholds:
                       max_run_together=a.max_run_together)
 
 
+class UsageError(Exception):
+    """A mistake in the command line, reported without a traceback."""
+
+
 def _pages(spec: str | None) -> list[int] | None:
-    if not spec:
+    """Parse "1-3,7" into page numbers; reject anything else outright."""
+    if spec is None:
         return None
     out: list[int] = []
     for part in spec.split(","):
-        a, _, b = part.strip().partition("-")
-        out.extend(range(int(a), int(b or a) + 1))
+        a, dash, b = part.strip().partition("-")
+        if not a.isdigit() or (dash and not b.isdigit()):
+            raise UsageError("bad page range %r; use forms like 2 or 1-3,7" % spec)
+        first, last = int(a), int(b) if dash else int(a)
+        if first < 1 or last < first:
+            raise UsageError("bad page range %r: pages start at 1 and ranges go up" % spec)
+        out.extend(range(first, last + 1))
     return out
 
 
@@ -110,7 +120,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
-    return a.func(a)
+    try:
+        if hasattr(a, "pdf") and not Path(a.pdf).is_file():
+            raise UsageError("no such file: %s" % a.pdf)
+        return a.func(a)
+    except UsageError as exc:
+        print("kalamos: error: %s" % exc, file=sys.stderr)
+        return 1
+    except ValueError as exc:  # unknown backend, page out of range
+        print("kalamos: error: %s" % exc, file=sys.stderr)
+        return 1
+    except Exception as exc:  # e.g. a file that is not a PDF
+        name = getattr(a, "pdf", "")
+        print("kalamos: error: cannot read %s: %s: %s" % (name, type(exc).__name__, exc),
+              file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
