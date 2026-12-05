@@ -188,3 +188,26 @@ def margin_note(tmp_path: Path) -> Path:
     path = tmp_path / "margin_note.pdf"
     pdf.output(str(path))
     return path
+
+
+@pytest.fixture
+def gutter_clutter(tmp_path: Path) -> Path:
+    """Two justified columns with a page number centred in the gutter beside
+    the last lines and a full-width download stamp at the foot, as IEEE Xplore
+    pages have. The number leaves no gap of gutter width on either side."""
+    pdf = _pdf()
+    pdf.add_page()
+    pdf.set_xy(15, 20)
+    pdf.multi_cell(85, 5, " ".join(sentences(30, seed=80)), align="J")
+    bottom_left = pdf.get_y()
+    pdf.set_xy(110, 20)
+    pdf.multi_cell(85, 5, " ".join(sentences(30, seed=81)), align="J")
+    last = min(bottom_left, pdf.get_y()) - 5
+    pdf.set_xy(99, last)
+    pdf.cell(12, 5, "430", align="C")
+    pdf.set_xy(15, max(bottom_left, pdf.get_y()) + 12)
+    pdf.cell(180, 5, "Authorized licensed use limited to: Some University. "
+                     "Downloaded on May 1, 2026 from IEEE Xplore.")
+    path = tmp_path / "gutter_clutter.pdf"
+    pdf.output(str(path))
+    return path

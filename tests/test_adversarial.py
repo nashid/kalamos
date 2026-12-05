@@ -143,3 +143,21 @@ def test_rotated_margin_text_does_not_scramble_the_columns(margin_note):
     ref = tokens(text_layer(margin_note)[0])
     expected = tokens(" ".join(sentences(14, seed=70)) + " " + " ".join(sentences(14, seed=71)))
     assert order(expected, ref) > 0.95
+
+
+def test_page_number_and_stamp_in_the_gutter_do_not_merge_the_columns():
+    """Geometry measured from page 1 of an IEEE Xplore paper: columns justified
+    to x = 49..300 and 312..563, the page number "430" stored as its own box
+    filling the gutter beside the last line of the right column, and a stamp
+    running across the foot. Either box crossing the gutter once stopped the
+    column split, and the two columns were read line by line across."""
+    from kalamos.reference import Box, reading_order
+
+    left = [Box(49, 700 - 10 * i, 300, 708 - 10 * i, "L%d" % i) for i in range(60)]
+    right = [Box(312, 700 - 10 * i, 563, 708 - 10 * i, "R%d" % i) for i in range(66)]
+    number = Box(300, 38, 312, 43, "430")
+    stamp = Box(43, 20, 566, 27, "Authorized licensed use limited to")
+    order = [b.text for b in reading_order(left + right + [number, stamp])]
+    body = [t for t in order if t[0] in "LR"]
+    assert body == [b.text for b in left] + [b.text for b in right]
+    assert order[-1] == stamp.text
