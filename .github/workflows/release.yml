@@ -1,0 +1,39 @@
+# Publishes to TestPyPI for a tag such as v0.1.0rc1 and to PyPI for v0.1.0.
+# Uses PyPI trusted publishing: no token is stored anywhere. Before the first
+# release, add this repository as a trusted publisher on test.pypi.org and
+# pypi.org (workflow release.yml, environments testpypi and pypi).
+name: release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv build
+      - run: uv venv && uv pip install dist/*.whl pytest fpdf2 && uv run --no-sync pytest -q
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist/ }
+  testpypi:
+    if: contains(github.ref_name, 'rc')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist/ }
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: { repository-url: "https://test.pypi.org/legacy/" }
+  pypi:
+    if: ${{ !contains(github.ref_name, 'rc') }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist/ }
+      - uses: pypa/gh-action-pypi-publish@release/v1

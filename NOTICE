@@ -1,0 +1,29 @@
+kalamos
+Copyright (c) 2026 nashid. Licensed under the MIT License (see LICENSE).
+
+kalamos builds on three document conversion projects. It runs them as optional
+backends and does not bundle their code or model weights; whoever installs a
+backend accepts its licence.
+
+  docling     https://github.com/docling-project/docling      MIT License
+  marker      https://github.com/datalab-to/marker            Apache License 2.0 (code);
+                                                               model weights under a modified
+                                                               AI Pubs OpenRAIL-M licence
+  MinerU      https://github.com/opendatalab/MinerU           Apache License 2.0 with
+                                                               additional terms
+
+Adapted code
+------------
+src/kalamos/garble.py is adapted from score_text_garble in marker
+(marker/builders/line.py, commit c4423cee5e8c94f804845dff6669d90dc302de36),
+Copyright Datalab, licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). The file states the changes made.
+
+The reading-order heuristics in src/kalamos/reference.py follow the recursive
+XY-cut approach also used by docling and marker; no code was copied.
+
+Using MinerU through kalamos
+----------------------------
+MinerU's additional terms require an online service built on MinerU to state
+that MinerU is used. kalamos records the backend that produced each page in its
+report, so that such a service can comply.
