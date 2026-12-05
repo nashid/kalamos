@@ -18,6 +18,8 @@ from typing import Iterable, Mapping
 from . import __version__
 from .backends import REGISTRY, Backend, BackendUnavailable
 from .checks import PageScore, Thresholds, score_page
+from .garble import garbled, without_garbled_lines
+from .text import tokens
 from .postprocess import clean
 from .recover import append_recovered, body_text, missing_lines, repeated_lines
 from .reference import text_layer
@@ -103,8 +105,19 @@ class Document:
 
 
 def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str],
-             thresholds: Thresholds, recover: bool) -> Attempt:
+             thresholds: Thresholds, recover: bool, junk: bool = False) -> Attempt:
     md = clean(md)
+    if junk:
+        # The text layer is garbled: nothing to check against, nothing to
+        # recover, and the text layer itself is no fallback.
+        score = score_page(page, "", md, thresholds)
+        if name == "textlayer":
+            score.problems.append("text layer garbled and no engine read the page")
+        elif not tokens(md, markdown=True):
+            score.problems.append("empty output")
+        elif garbled(md):
+            score.problems.append("output garbled")
+        return Attempt(name, md, score, 0)
     # The verdict is on the backend's own output. Recovered text is added only
     # afterwards, so it can never turn a lossy conversion into a pass.
     score = score_page(page, reference[page - 1], md, thresholds,
@@ -118,7 +131,12 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
             pages: Iterable[int] | None = None,
             registry: Mapping[str, type[Backend]] = REGISTRY) -> Document:
     pdf = Path(pdf)
-    reference = text_layer(pdf)
+    raw_layer = text_layer(pdf)
+    junk = {i + 1 for i, t in enumerate(raw_layer) if garbled(t)}
+    # Junk lines (a figure with a broken font, say) are neither required from
+    # an engine nor recovered into its output.
+    reference = [t if i + 1 in junk else without_garbled_lines(t)
+                 for i, t in enumerate(raw_layer)]
     wanted = sorted(set(pages)) if pages else list(range(1, len(reference) + 1))
     if any(p < 1 or p > len(reference) for p in wanted):
         raise ValueError("page out of range 1 to %d" % len(reference))
@@ -160,7 +178,8 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
                 attempts[p].append(Attempt(backend.name, error="no output for page"))
                 still.append(p)
                 continue
-            a = _attempt(backend.name, out[p], p, reference, skip, thresholds, recover)
+            a = _attempt(backend.name, out[p], p, reference, skip, thresholds, recover,
+                         junk=p in junk)
             attempts[p].append(a)
             if not (a.score and a.score.passed):
                 still.append(p)
