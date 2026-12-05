@@ -1,0 +1,229 @@
+"""The text layer of a PDF, read page by page with pdfium, in reading order.
+
+The text layer is what the PDF itself says is on each page. It rarely loses
+words, so it is the yardstick against which a converted page is checked. Its
+storage order, however, is whatever the producing software chose: a two-column
+page may store the right column first. The text is therefore re-ordered from
+the geometry of its text boxes with a recursive XY cut, in the manner of the
+reading-order heuristics used by docling and marker.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
+
+#: Smallest horizontal gap, in points, that can separate two columns.
+GUTTER = 8.0
+#: Each side of a column split must be at least this share of the region width.
+MIN_COLUMN_SHARE = 0.25
+
+
+@dataclass(frozen=True)
+class Box:
+    left: float
+    bottom: float
+    right: float
+    top: float
+    text: str
+
+
+def page_count(pdf: str | Path) -> int:
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+#: pdfium's marker for a word hyphenated across a line break.
+_HYPHEN_JOIN = 0xFFFE
+
+
+def decode_codes(codes: list[int]) -> list[tuple[int, str]]:
+    """Turn pdfium character codes into (index, character) pairs.
+
+    pdfium reports a character outside the Basic Multilingual Plane, such as a
+    mathematical italic letter, as two UTF-16 halves at consecutive indices.
+    The halves are joined into one character at the first index; a lone half
+    is dropped.
+    """
+    out: list[tuple[int, str]] = []
+    i = 0
+    while i < len(codes):
+        c = codes[i]
+        if 0xD800 <= c <= 0xDBFF:
+            if i + 1 < len(codes) and 0xDC00 <= codes[i + 1] <= 0xDFFF:
+                out.append((i, chr(0x10000 + ((c - 0xD800) << 10) + (codes[i + 1] - 0xDC00))))
+                i += 2
+                continue
+        elif not 0xDC00 <= c <= 0xDFFF:
+            out.append((i, chr(c) if c else ""))
+        i += 1
+    return out
+
+
+def _boxes(textpage, bounds: tuple[float, float, float, float] | None = None) -> list[Box]:
+    """Group the characters of a page into line segments.
+
+    Characters are read one by one by index, each with its own box, so every
+    character lands in exactly one segment. A segment ends at a line break that
+    pdfium reports, and within a line at a gap wide enough to be a column
+    gutter or a table cell boundary, or at a jump back to the left. Each
+    character is compared with the one before it, so rotated text and
+    superscripts, which leave the baseline, do not split a word. A word that
+    pdfium marks as hyphenated across lines stays whole, as in its plain text.
+    Characters whose centre lies outside ``bounds``, the visible page area, are
+    skipped: download stamps and printer headers placed there are never seen by
+    a reader or a converter.
+    """
+    out: list[Box] = []
+    chars: list[str] = []
+    box = None      # union of the segment's character boxes
+    prev = None     # box of the previous visible character
+    joined = False  # inside a word that continues on the next line
+
+    def flush():
+        nonlocal box, prev
+        text = "".join(chars).strip()
+        if text and box is not None:
+            out.append(Box(*box, text))
+        chars.clear()
+        box = prev = None
+
+    codes = [pdfium_c.FPDFText_GetUnicode(textpage.raw, i)
+             for i in range(textpage.count_chars())]
+    for i, c in decode_codes(codes):
+        if c == chr(_HYPHEN_JOIN):
+            joined = True
+            continue
+        if c in ("\r", "\n", ""):
+            if not joined:
+                flush()
+            continue
+        if c.isspace():
+            joined = False
+            if chars:
+                chars.append(" ")
+            continue
+        cl, cb, cr, ct = textpage.get_charbox(i)
+        if bounds is not None:
+            mx, my = (cl + cr) / 2, (cb + ct) / 2
+            if not (bounds[0] <= mx <= bounds[2] and bounds[1] <= my <= bounds[3]):
+                continue
+        if prev is not None and not joined:
+            pl, pb, pr, pt = prev
+            h = max(ct - cb, pt - pb, 1.0)
+            same_line = abs((cb + ct) / 2 - (pb + pt) / 2) <= 0.5 * h
+            gap = cl - pr
+            if same_line and (gap > max(GUTTER, 1.5 * h) or gap < -3 * h):
+                flush()
+        box = (cl, cb, cr, ct) if box is None else (
+            min(box[0], cl), min(box[1], cb), max(box[2], cr), max(box[3], ct))
+        prev = (cl, cb, cr, ct)
+        chars.append(c)
+    flush()
+    return out
+
+
+def _column_split(boxes: list[Box]) -> tuple[list[Box], list[Box]] | None:
+    lo = min(b.left for b in boxes)
+    hi = max(b.right for b in boxes)
+    width = hi - lo
+    spans = sorted((b.left, b.right) for b in boxes)
+    gaps, reach = [], spans[0][1]
+    for left, right in spans[1:]:
+        if left - reach >= GUTTER:
+            gaps.append((reach, left))
+        reach = max(reach, right)
+    for g0, g1 in sorted(gaps, key=lambda g: g[1] - g[0], reverse=True):
+        left = [b for b in boxes if b.right <= g0]
+        right = [b for b in boxes if b.left >= g1]
+        wl = max(b.right for b in left) - min(b.left for b in left)
+        wr = max(b.right for b in right) - min(b.left for b in right)
+        if min(wl, wr) >= MIN_COLUMN_SHARE * width and len(left) > 1 and len(right) > 1:
+            return left, right
+    return None
+
+
+def _bands(boxes: list[Box]) -> list[list[Box]]:
+    """Split into horizontal bands separated by vertical whitespace, top first."""
+    order = sorted(boxes, key=lambda b: -b.top)
+    bands, floor = [[order[0]]], order[0].bottom
+    for b in order[1:]:
+        if b.top < floor:  # starts below everything so far: new band
+            bands.append([b])
+            floor = b.bottom
+        else:
+            bands[-1].append(b)
+            floor = min(floor, b.bottom)
+    return bands
+
+
+def _lines(boxes: list[Box]) -> list[Box]:
+    """Order boxes as lines from top to bottom, each line from left to right."""
+    order = sorted(boxes, key=lambda b: -(b.top + b.bottom) / 2)
+    lines: list[list[Box]] = []
+    for b in order:
+        if lines:
+            ref = lines[-1][0]
+            overlap = min(ref.top, b.top) - max(ref.bottom, b.bottom)
+            if overlap > 0.5 * min(ref.top - ref.bottom, b.top - b.bottom):
+                lines[-1].append(b)
+                continue
+        lines.append([b])
+    return [b for line in lines for b in sorted(line, key=lambda x: x.left)]
+
+
+def _is_vertical(b: Box, line_height: float) -> bool:
+    """Rotated text, such as a note running up the margin."""
+    h, w = b.top - b.bottom, b.right - b.left
+    return h > 2.5 * line_height and h > 1.5 * w
+
+
+def _order(boxes: list[Box]) -> list[Box]:
+    if len(boxes) <= 1:
+        return list(boxes)
+    split = _column_split(boxes)
+    if split:
+        return _order(split[0]) + _order(split[1])
+    bands = _bands(boxes)
+    if len(bands) > 1:
+        return [b for band in bands for b in _order(band)]
+    return _lines(boxes)
+
+
+def reading_order(boxes: list[Box]) -> list[Box]:
+    """Order the boxes of a page for reading.
+
+    Rotated boxes are set aside and placed last: a margin note spanning the
+    page height would otherwise join every line into one band. The rest is
+    split recursively into columns where a gutter separates two prose-wide
+    groups, else into horizontal bands, and an unsplittable band is read as
+    lines from top to bottom.
+    """
+    if not boxes:
+        return []
+    heights = sorted(b.top - b.bottom for b in boxes)
+    line_height = heights[len(heights) // 2]
+    upright = [b for b in boxes if not _is_vertical(b, line_height)]
+    rotated = [b for b in boxes if _is_vertical(b, line_height)]
+    return _order(upright) + _lines(rotated)
+
+
+def text_layer(pdf: str | Path) -> list[str]:
+    """Return the text layer of every page, in reading order."""
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        pages = []
+        for page in doc:
+            tp = page.get_textpage()
+            visible = page.get_bbox()  # the area a viewer shows (crop box)
+            pages.append("\n".join(b.text for b in reading_order(_boxes(tp, visible))))
+            tp.close()
+            page.close()
+        return pages
+    finally:
+        doc.close()

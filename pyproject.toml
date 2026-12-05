@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kalamos"
+dynamic = ["version"]
+description = "PDF to markdown that checks its own work: proven layout engines, verified page by page against the PDF text layer."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+authors = [{ name = "nashid" }]
+keywords = ["pdf", "markdown", "document-conversion", "scientific-papers", "docling", "marker", "mineru"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Text Processing :: Markup :: Markdown",
+]
+dependencies = ["pypdfium2>=4.30"]
+
+[project.optional-dependencies]
+docling = ["docling>=2.50"]
+dev = ["pytest>=8", "fpdf2>=2.7"]
+
+[project.scripts]
+kalamos = "kalamos.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/nashid/kalamos"
+Issues = "https://github.com/nashid/kalamos/issues"
+
+[tool.hatch.version]
+path = "src/kalamos/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kalamos"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "engines: runs a real layout engine (docling, marker or MinerU); slow",
+]
+addopts = "-m 'not engines'"
