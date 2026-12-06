@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - name: Tag matches the package version
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/kalamos/__init__.py)
