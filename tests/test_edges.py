@@ -8,8 +8,6 @@ import textwrap
 import pytest
 
 from kalamos import convert
-from kalamos.backends.marker import MarkerBackend
-from kalamos.backends.mineru import MinerUBackend
 
 
 def kalamos(*args):
