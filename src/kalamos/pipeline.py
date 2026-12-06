@@ -29,7 +29,7 @@ from .postprocess import clean
 from .recover import append_recovered, body_text, missing_lines, repeated_lines
 from .reference import embedded_ocr_pages, text_layer
 
-DEFAULT_BACKENDS = ("docling", "marker", "mineru")
+DEFAULT_BACKENDS = ("mineru", "marker", "docling")
 
 
 @dataclass
