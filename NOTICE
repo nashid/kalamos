@@ -18,12 +18,14 @@ src/kalamos/garble.py is adapted from score_text_garble in marker
 (marker/builders/line.py, commit c4423cee5e8c94f804845dff6669d90dc302de36),
 Copyright Datalab, licensed under the Apache License, Version 2.0
 (http://www.apache.org/licenses/LICENSE-2.0). The file states the changes made.
+The license text is in LICENSES/Apache-2.0.txt.
 
 The numeric literal pattern and its normalization in src/kalamos/checks.py are
 adapted from verifier.py in pdfmux (https://github.com/NameetP/pdfmux, commit
 ff8c406), Copyright (c) 2026 Nameet Potnis, licensed under the MIT License.
 kalamos fails a page on any lost or changed value, reads numbers inside LaTeX,
-and leaves years out. No other pdfmux code is used.
+and leaves years out. No other pdfmux code is used. The copyright and permission
+notice of pdfmux are in LICENSES/MIT-pdfmux.txt.
 
 The reading-order heuristics in src/kalamos/reference.py follow the recursive
 XY-cut approach also used by docling and marker; no code was copied.
