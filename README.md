@@ -4,7 +4,7 @@
 
 kalamos converts PDF files to markdown and checks every page of the result against the PDF itself. It runs established layout engines (MinerU, marker and docling), scores each page that an engine produces, and keeps the first page that passes. A page that no engine converts faithfully is reported as failed and is never passed off as correct.
 
-kalamos uses no language model and sends no data to any remote service.
+The checks use no machine learning model. The engines run neural models locally, and MinerU runs a vision-language model. Engines download their model weights on first use, and kalamos sends no document content to a remote service.
 
 Status: alpha.
 
@@ -85,7 +85,9 @@ The JSON report lists, for each page, the status, the chosen engine, the scores 
 
 ## Privacy
 
-MinerU runs locally with its telemetry disabled, and kalamos never uses the remote parsing service of MinerU. No backend receives an API key from kalamos.
+Each engine runs on the local machine. kalamos never passes `--remote` to MinerU, disables its telemetry, and clears `MINERU_MODEL_VLM_SERVER_URL`, so the vision-language model of MinerU runs locally even when the MinerU configuration names a remote server. No backend receives an API key from kalamos.
+
+The engines download their model weights on first use, from Hugging Face or ModelScope. These downloads send no document content.
 
 ## Development
 

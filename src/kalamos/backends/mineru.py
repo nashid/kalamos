@@ -2,7 +2,8 @@
 https://github.com/opendatalab/MinerU).
 
 MinerU runs as its own program, ``mineru-kit``, always locally: kalamos never
-passes ``--remote`` and always sets MINERU_TELEMETRY_DISABLED. MinerU's licence
+passes ``--remote``, always sets MINERU_TELEMETRY_DISABLED, and clears
+MINERU_MODEL_VLM_SERVER_URL so that the vision-language model runs locally. MinerU's licence
 adds terms to Apache 2.0, among them that an online service built on MinerU
 must say so; kalamos reports which backend produced each page so that a
 service built on kalamos can comply.

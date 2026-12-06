@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- MinerU runs its vision-language model locally even when its own configuration names a remote VLM server.
+- The README states that the engines run neural models, that MinerU runs a vision-language model, and that the engines download their weights on first use.
+
 ## 0.1.0
 
 First release.

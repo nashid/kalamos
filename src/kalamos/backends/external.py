@@ -15,9 +15,12 @@ from pathlib import Path
 
 from .base import BackendUnavailable
 
-#: Environment passed to external tools: never send telemetry, never phone home.
+#: Environment passed to external tools: no telemetry, and MinerU runs its
+#: vision-language model locally even when its own configuration names a remote
+#: VLM server.
 QUIET_ENV = {
     "MINERU_TELEMETRY_DISABLED": "1",
+    "MINERU_MODEL_VLM_SERVER_URL": "",
     "DO_NOT_TRACK": "1",
     "HF_HUB_DISABLE_TELEMETRY": "1",
 }
