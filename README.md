@@ -105,7 +105,7 @@ kalamos does not bundle or download any engine, model or weight. Each engine car
 | Engine | License |
 | --- | --- |
 | [MinerU](https://github.com/opendatalab/MinerU) | Apache 2.0 with additional terms. An organization above 100 million monthly active users or USD 20 million monthly revenue needs a commercial license, and an online service built on MinerU must state that it uses MinerU. |
-| [marker](https://github.com/datalab-to/marker) | Code under Apache 2.0. Model weights under a modified AI Pubs OpenRAIL-M license, free for research, personal use and organizations under USD 5 million in funding or revenue. Other commercial use needs a license from Datalab. |
+| [marker](https://github.com/datalab-to/marker) | Code under Apache 2.0. Model weights under a modified AI Pubs OpenRAIL-M license, free for research, personal use and startups under USD 5 million in funding or revenue. Other commercial use needs a license from Datalab. |
 | [docling](https://github.com/docling-project/docling) | MIT |
 
 The JSON report names the engine that produced each page, so a service built on kalamos can state which engines it used.
