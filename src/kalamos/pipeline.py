@@ -151,7 +151,9 @@ def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str]
     # afterwards, so it can never turn a lossy conversion into a pass.
     score = score_page(page, reference[page - 1], md, thresholds,
                        body=body_text(reference[page - 1], skip), check_numbers=check_numbers)
-    lines = missing_lines(reference[page - 1], md, skip) if recover else []
+    # A page that passed holds every number and most words; the lines it still
+    # lacks are mostly running heads and figure labels left out on purpose.
+    lines = missing_lines(reference[page - 1], md, skip) if recover and not score.passed else []
     out = append_recovered(md, lines)
     a = Attempt(name, out, score, len(lines))
     numeric_only = score.problems and all(p.startswith("numbers lost") for p in score.problems)

@@ -175,3 +175,21 @@ def test_report_is_json_serialisable_and_written(one_column, tmp_path):
     doc.write_report(out)
     rep = json.loads(out.read_text())
     assert rep["pdf"] == "one_column.pdf" and rep["backends_used"] == {"textlayer": 3}
+
+
+def test_a_passed_page_gets_no_recovered_text(tmp_path, fake):
+    """Seen on olmOCR-Bench: a page that passes has every number and most words,
+    and the lines still missing were running heads, figure labels and formula
+    fragments that the engine left out on purpose; appending them damaged it."""
+    from fpdf import FPDF
+    from conftest import sentences
+    pdf = FPDF(format="A4"); pdf.set_auto_page_break(False); pdf.set_font("Helvetica", size=10)
+    pdf.add_page(); pdf.set_xy(20, 20)
+    pdf.multi_cell(170, 5, " ".join(sentences(14, seed=41)))
+    pdf.set_xy(20, 150); pdf.cell(170, 5, "Strategic Management Journal Elgar Online access")
+    path = tmp_path / "label.pdf"; pdf.output(str(path))
+    eng = fake("engine", lambda p, ref: "\n".join(l for l in ref.splitlines() if "Elgar" not in l))
+    doc = convert(path, backends=[eng])
+    page = doc.pages[0]
+    assert page.status == "passed" and page.chosen.backend == "engine"
+    assert MARKER not in doc.markdown() and page.chosen.recovered == 0
