@@ -172,3 +172,14 @@ def test_a_typeset_page_with_invisible_text_in_a_figure_keeps_its_text_layer(tmp
     pdf.output(str(path))
     rep = convert(path, backends=[]).report()
     assert rep["page_results"][0]["reference"] == "text layer"
+
+
+def test_a_digit_misread_by_ocr_does_not_fail_a_correct_engine(scanned, fake, monkeypatch):
+    """OCR misreads digits (0.85 as 0.86). Against an OCR reference a number
+    mismatch is as likely the reference's error as the engine's."""
+    import kalamos.ocr as ocr
+    monkeypatch.setattr(ocr, "tesseract", lambda: "tesseract")
+    monkeypatch.setattr(ocr, "ocr_page", lambda pdf, p, **k: " ".join(PROSE[p - 1]) + " accuracy 0.86")
+    good = fake("engine", lambda p, ref: " ".join(PROSE[p - 1]) + " accuracy 0.85")
+    doc = convert(scanned, backends=[good])
+    assert [r.status for r in doc.pages] == ["cross-checked"] * 2, doc.report()

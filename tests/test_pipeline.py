@@ -86,6 +86,27 @@ def test_dropped_figure_text_is_recovered(with_figure, fake):
     md = doc.markdown()
     assert MARKER in md and "33,662" in md and "50.6" in md
     assert doc.report()["page_results"][0]["attempts"][0]["recovered_lines"] == 3
+    # The engine lost numbers, so it did not pass; the report must say the
+    # page was completed from the text layer, not that it passed.
+    assert page.status == "recovered" and doc.report()["recovered"] == 1
+
+
+def test_a_changed_value_is_never_recovered(with_figure, fake):
+    """Recovery appends lost lines; it cannot undo a changed value, so the
+    page falls back to the text layer."""
+    eng = fake("engine", lambda p, ref: ref.replace("50.6", "56.0"))
+    doc = convert(with_figure, backends=[eng])
+    assert doc.pages[0].chosen.backend == "textlayer"
+    assert "56.0" not in doc.markdown()
+
+
+def test_a_clean_pass_beats_an_earlier_recovered_attempt(with_figure, fake):
+    def no_figure(p, ref):
+        return "\n".join(l for l in ref.splitlines() if "Responses" not in l)
+    lossy = fake("lossy", no_figure)
+    clean = fake("clean", lambda p, ref: ref)
+    doc = convert(with_figure, backends=[lossy, clean])
+    assert doc.pages[0].chosen.backend == "clean" and doc.pages[0].status == "passed"
 
 
 def test_recovery_can_be_switched_off(with_figure, fake):

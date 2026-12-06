@@ -37,6 +37,7 @@ class PageScore:
     run_together: float
     base64_images: int
     missing: list[str] = field(default_factory=list)
+    missing_numbers: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -61,6 +62,7 @@ class PageScore:
             "passed": self.passed,
             "problems": self.problems,
             "missing_sample": self.missing[:20],
+            "missing_numbers": self.missing_numbers[:20],
         }
 
 
@@ -131,8 +133,55 @@ def missing_words(ref: list[str], out: list[str]) -> list[str]:
     return miss
 
 
+# Numeric literals: thousands-grouped numbers, decimals, and integers of four
+# or more digits. Shorter integers are page numbers, list indices and section
+# numbers, which word coverage already counts. Adapted from verifier.py in
+# pdfmux (https://github.com/NameetP/pdfmux, commit ff8c406, MIT License,
+# Copyright (c) 2026 Nameet Potnis); kalamos fails the page on any loss and
+# reads numbers inside LaTeX.
+_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{4,})(?![\w]|\.\d)")
+
+
+def _canonical_number(raw: str) -> str:
+    """1,348,243,150.00 and 1348243150 are the same value."""
+    s = raw.replace(",", "")
+    whole, _, frac = s.partition(".")
+    whole = whole.lstrip("0") or "0"
+    frac = frac.rstrip("0")
+    return "%s.%s" % (whole, frac) if frac else whole
+
+
+_MATH_SPAN = re.compile(r"\$\$.+?\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]", re.S)
+_SPACED_DIGITS = re.compile(r"(?<=[\d.,])\s+(?=[\d.,])")
+
+
+def _join_math_digits(text: str) -> str:
+    """Inside LaTeX, OCR models space out digits ($0 . 0 5$); join them there
+    and only there, so two values in prose never merge."""
+    return _MATH_SPAN.sub(lambda m: _SPACED_DIGITS.sub("", m.group(0)), text)
+
+
+def _is_year(raw: str) -> bool:
+    return len(raw) == 4 and raw.isdigit() and 1900 <= int(raw) <= 2099
+
+
+def numbers(text: str):
+    """Canonical values, with years left out: they are dates in headers and
+    citations, which word coverage already counts."""
+    from collections import Counter
+    return Counter(_canonical_number(m.group(0)) for m in _NUMBER.finditer(text)
+                   if not _is_year(m.group(0)))
+
+
+def missing_numbers(reference: str, markdown: str) -> list[str]:
+    """Values on the page that the output has fewer times, or not at all."""
+    ref, out = numbers(reference), numbers(_join_math_digits(markdown))
+    return sorted(v for v, n in ref.items() if out[v] < n)
+
+
 def score_page(page: int, reference: str, markdown: str,
-               thresholds: Thresholds = Thresholds(), body: str | None = None) -> PageScore:
+               thresholds: Thresholds = Thresholds(), body: str | None = None,
+               check_numbers: bool = True) -> PageScore:
     """Score one converted page.
 
     ``body`` is the page without running headers, footers and page numbers,
@@ -168,4 +217,8 @@ def score_page(page: int, reference: str, markdown: str,
                           % (100 * s.precision))
     if s.order is not None and s.order < thresholds.min_order:
         s.problems.append("reading order differs (order %.1f%%)" % (100 * s.order))
+    if check_numbers:
+        s.missing_numbers = missing_numbers(body if body is not None else reference, markdown)
+        if s.missing_numbers:
+            s.problems.append("numbers lost or changed: %s" % ", ".join(s.missing_numbers[:5]))
     return s

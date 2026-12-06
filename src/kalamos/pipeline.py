@@ -21,7 +21,7 @@ from typing import Iterable, Mapping
 
 from . import __version__
 from .backends import REGISTRY, Backend, BackendUnavailable
-from .checks import PageScore, Thresholds, score_page
+from .checks import PageScore, Thresholds, missing_numbers, score_page
 from . import ocr
 from .garble import garbled, without_garbled_lines
 from .text import tokens
@@ -39,16 +39,26 @@ class Attempt:
     score: PageScore | None = None
     recovered: int = 0
     error: str | None = None
+    #: The output lost numbers, and the recovered lines put every one back.
+    repaired: bool = False
 
     def rank(self) -> tuple:
+        """A clean pass by an engine first, then an engine output completed
+        from the text layer, then the text layer itself, then failures."""
         s = self.score
         if s is None:
             return (0, -1.0, -1.0)
-        return (int(s.passed), s.coverage if s.coverage is not None else 1.0,
+        if s.passed:
+            tier = 1 if self.backend == "textlayer" else 3
+        else:
+            tier = 2 if self.repaired else 0
+        return (tier, s.coverage if s.coverage is not None else 1.0,
                 s.order if s.order is not None else 1.0)
 
     def as_dict(self) -> dict:
         d = {"backend": self.backend, "recovered_lines": self.recovered}
+        if self.repaired:
+            d["repaired"] = True
         if self.error:
             d["error"] = self.error
         if self.score is not None:
@@ -67,6 +77,8 @@ class PageResult:
     @property
     def status(self) -> str:
         s = self.chosen.score
+        if self.chosen.repaired:
+            return "recovered"
         if s is None or not s.passed:
             return "failed"
         if not s.verifiable:
@@ -100,6 +112,7 @@ class Document:
             "pages": len(self.pages),
             "passed": status.count("passed"),
             "cross_checked": status.count("cross-checked"),
+            "recovered": status.count("recovered"),
             "unverifiable": status.count("unverifiable"),
             "failed": status.count("failed"),
             "backends_used": used,
@@ -118,7 +131,7 @@ class Document:
 
 def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str],
              thresholds: Thresholds, recover: bool, junk: bool = False,
-             self_check: bool = False) -> Attempt:
+             self_check: bool = False, check_numbers: bool = True) -> Attempt:
     md = clean(md)
     if self_check:
         # The output is the reference itself: a match would prove nothing.
@@ -137,9 +150,14 @@ def _attempt(name: str, md: str, page: int, reference: list[str], skip: set[str]
     # The verdict is on the backend's own output. Recovered text is added only
     # afterwards, so it can never turn a lossy conversion into a pass.
     score = score_page(page, reference[page - 1], md, thresholds,
-                       body=body_text(reference[page - 1], skip))
+                       body=body_text(reference[page - 1], skip), check_numbers=check_numbers)
     lines = missing_lines(reference[page - 1], md, skip) if recover else []
-    return Attempt(name, append_recovered(md, lines), score, len(lines))
+    out = append_recovered(md, lines)
+    a = Attempt(name, out, score, len(lines))
+    numeric_only = score.problems and all(p.startswith("numbers lost") for p in score.problems)
+    if lines and numeric_only and not missing_numbers(body_text(reference[page - 1], skip), out):
+        a.repaired = True
+    return a
 
 
 def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKENDS,
@@ -226,7 +244,10 @@ def convert(pdf: str | Path, backends: Iterable[str | Backend] = DEFAULT_BACKEND
                 continue
             a = _attempt(backend.name, out[p], p, reference, skip, thresholds,
                          recover and source[p] == "text layer", junk=p in junk,
-                         self_check=backend.name == "textlayer" and source[p] == "embedded ocr")
+                         self_check=backend.name == "textlayer" and source[p] == "embedded ocr",
+                         # OCR misreads digits, so numbers are checked only
+                         # against a typeset text layer.
+                         check_numbers=source[p] == "text layer")
             attempts[p].append(a)
             if not (a.score and a.score.passed):
                 still.append(p)
