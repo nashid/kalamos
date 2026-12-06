@@ -1,12 +1,12 @@
-<p align="center"><img src="assets/logo.svg" alt="kalamos" width="160"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/nashid/kalamos/main/assets/logo.svg" alt="kalamos" width="160"></p>
 
 # kalamos
 
-kalamos converts PDF files to markdown and checks every page of the result against the PDF itself. It runs established layout engines (docling, marker and MinerU), scores each page that an engine produces, and keeps the first page that passes. A page that no engine converts faithfully is reported as failed and is never passed off as correct.
+kalamos converts PDF files to markdown and checks every page of the result against the PDF itself. It runs established layout engines (MinerU, marker and docling), scores each page that an engine produces, and keeps the first page that passes. A page that no engine converts faithfully is reported as failed and is never passed off as correct.
 
 kalamos uses no language model and sends no data to any remote service.
 
-Status: alpha. The repository is private until the first release.
+Status: alpha.
 
 ## Why
 
@@ -14,13 +14,21 @@ Layout engines lose text without warning. A dropped table row, a figure label th
 
 ## Installation
 
-kalamos needs Python 3.10 or later. Install it from a checkout:
+kalamos needs Python 3.10 or later.
 
 ```
-pip install -e ".[docling]"
+pip install kalamos
 ```
 
-marker and MinerU are optional and run as separate command-line tools. Install them as their projects describe, or point kalamos to them with `KALAMOS_MARKER` and `KALAMOS_MINERU`. Tesseract is optional and is used only to cross-check scanned pages. Check what is available with:
+kalamos tries MinerU first, then marker, then docling. MinerU and marker run as separate command-line tools, and docling runs inside the kalamos process. Install the engines you want:
+
+```
+uv tool install "mineru[core]"
+uv tool install marker-pdf
+pip install "kalamos[docling]"
+```
+
+kalamos finds `mineru-kit` and `marker_single` on the `PATH`, or at the paths given in `KALAMOS_MINERU` and `KALAMOS_MARKER`. An engine that is not installed is skipped. Tesseract is optional and is used only to cross-check scanned pages. Check what is available with:
 
 ```
 kalamos backends
@@ -34,7 +42,7 @@ kalamos convert paper.pdf -o paper.md --report paper.json
 
 | Option | Effect |
 | --- | --- |
-| `-b, --backends` | Engines in order of preference, default `docling,marker,mineru` |
+| `-b, --backends` | Engines in order of preference, default `mineru,marker,docling` |
 | `-p, --pages` | 1-based pages, as in `1-3,7` |
 | `--report` | Write the per-page JSON report |
 | `--no-recover` | Do not restore text that an engine dropped |
@@ -90,4 +98,14 @@ Tests generate their own PDFs, so no third-party document is stored in the repos
 
 ## License
 
-MIT. See `NOTICE` for the licenses of the engines that kalamos calls and for the code adapted from other projects.
+kalamos is released under the MIT License. `src/kalamos/garble.py` is adapted from marker under the Apache License 2.0, and the number pattern in `src/kalamos/checks.py` is adapted from pdfmux under the MIT License. `NOTICE` records the changes, and `LICENSES` holds both license texts.
+
+kalamos does not bundle or download any engine, model or weight. Each engine carries its own license, which applies to whoever installs it:
+
+| Engine | License |
+| --- | --- |
+| [MinerU](https://github.com/opendatalab/MinerU) | Apache 2.0 with additional terms. An organization above 100 million monthly active users or USD 20 million monthly revenue needs a commercial license, and an online service built on MinerU must state that it uses MinerU. |
+| [marker](https://github.com/datalab-to/marker) | Code under Apache 2.0. Model weights under a modified AI Pubs OpenRAIL-M license, free for research, personal use and startups under USD 5 million in funding or revenue. Other commercial use needs a license from Datalab. |
+| [docling](https://github.com/docling-project/docling) | MIT |
+
+The JSON report names the engine that produced each page, so a service built on kalamos can state which engines it used.

@@ -5,7 +5,18 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx ruff check src tests
+      - run: uv build
+      - run: uvx twine check --strict dist/*
   test:
     strategy:
       fail-fast: false
@@ -32,3 +43,12 @@ jobs:
       - run: uv venv --python 3.12
       - run: uv pip install -e ".[dev,docling]"
       - run: uv run --no-sync pytest -q -m engines -k docling
+  # The single check that branch protection requires.
+  ci-passed:
+    if: always()
+    needs: [lint, test, engines]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo all jobs passed

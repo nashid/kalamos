@@ -2,7 +2,6 @@
 them are right, so the reference must not require them and recovery must not
 put them back. Written to fail first; the last tests guard against removing
 real content near the page edges."""
-from pathlib import Path
 
 from fpdf import FPDF
 

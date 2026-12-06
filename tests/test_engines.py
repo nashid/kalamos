@@ -9,7 +9,7 @@ from kalamos import convert
 from kalamos.backends import REGISTRY
 
 pytestmark = pytest.mark.engines
-ENGINES = ["docling", "marker", "mineru"]
+ENGINES = ["mineru", "marker", "docling"]
 
 
 def need(name):

@@ -6,13 +6,20 @@ name: release
 on:
   push:
     tags: ["v*"]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: Tag matches the package version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/kalamos/__init__.py)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
       - run: uv build
+      - run: uvx twine check --strict dist/*
       - run: uv venv && uv pip install dist/*.whl pytest fpdf2 && uv run --no-sync pytest -q
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: dist/ }
@@ -37,3 +44,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: dist, path: dist/ }
       - uses: pypa/gh-action-pypi-publish@release/v1
+  github-release:
+    if: ${{ !contains(github.ref_name, 'rc') }}
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist/ }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
