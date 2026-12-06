@@ -21,7 +21,7 @@ jobs:
       - run: uv build
       - run: uvx twine check --strict dist/*
       - run: uv venv && uv pip install dist/*.whl pytest fpdf2 && uv run --no-sync pytest -q
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: dist, path: dist/ }
   testpypi:
     if: contains(github.ref_name, 'rc')
