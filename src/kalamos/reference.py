@@ -9,6 +9,8 @@ reading-order heuristics used by docling and marker.
 """
 from __future__ import annotations
 
+import re
+
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -242,20 +244,101 @@ def reading_order(boxes: list[Box]) -> list[Box]:
     return _order(upright, line_height) + _lines(rotated)
 
 
-def text_layer(pdf: str | Path) -> list[str]:
-    """Return the text layer of every page, in reading order."""
+#: Share of the page height at the top and bottom where running headers,
+#: footers and page numbers sit.
+EDGE = 0.09
+#: Wider band used for page numbers and for lines that repeat across pages.
+EDGE_WIDE = 0.12
+_PAGE_NUMBER = re.compile(r"^\s*(page\s*)?(\d{1,4}|[ivxlcdm]{1,6})(\s*(of|/)\s*\d+)?\s*$", re.I)
+
+
+def _line_groups(boxes: list[Box]) -> list[list[Box]]:
+    order = sorted(boxes, key=lambda b: -(b.top + b.bottom) / 2)
+    lines: list[list[Box]] = []
+    for b in order:
+        if lines:
+            ref = lines[-1][0]
+            overlap = min(ref.top, b.top) - max(ref.bottom, b.bottom)
+            if overlap > 0.5 * min(ref.top - ref.bottom, b.top - b.bottom):
+                lines[-1].append(b)
+                continue
+        lines.append([b])
+    return lines
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\d+", "#", " ".join(text.lower().split()))
+
+
+def _furniture(pages: list[tuple[list[Box], tuple[float, float, float, float]]]) -> list[set[int]]:
+    """Indices of the boxes on each page that are running headers, footers or page numbers.
+
+    A line counts when it sits in the top or bottom band of the page, is set
+    apart from every other line by a gap, has few words, and either is set
+    smaller than the body text, reads as a page number, or repeats near the
+    same edge on most pages.
+    """
+    info = []
+    for boxes, (left, bottom, right, top) in pages:
+        height = (top - bottom) or 1.0
+        if not boxes:
+            info.append([]); continue
+        hs = sorted(b.top - b.bottom for b in boxes)
+        body = hs[len(hs) // 2]
+        groups = _line_groups(boxes)
+        rows = []
+        for i, g in enumerate(groups):
+            gt, gb = max(b.top for b in g), min(b.bottom for b in g)
+            above = (min(b.bottom for b in groups[i - 1]) - gt) if i > 0 else 1e9
+            below = (gb - max(b.top for b in groups[i + 1])) if i + 1 < len(groups) else 1e9
+            text = " ".join(b.text for b in sorted(g, key=lambda x: x.left))
+            rows.append({
+                "boxes": g, "text": text,
+                "pos": "top" if gt >= top - EDGE_WIDE * height else ("bottom" if gb <= bottom + EDGE_WIDE * height else None),
+                "narrow": gt >= top - EDGE * height or gb <= bottom + EDGE * height,
+                "apart": min(above, below) >= 1.2 * body,
+                "small": max(b.top - b.bottom for b in g) <= 0.9 * body,
+                "short": len(text.split()) <= 15,
+            })
+        info.append(rows)
+    counts: dict[tuple[str, str], int] = {}
+    for rows in info:
+        for key in {(r["pos"], _norm(r["text"])) for r in rows if r["pos"] and r["apart"] and r["short"]}:
+            counts[key] = counts.get(key, 0) + 1
+    n = len(pages)
+    out = []
+    for rows in info:
+        drop: set[int] = set()
+        for r in rows:
+            if not (r["pos"] and r["apart"] and r["short"]):
+                continue
+            repeated = n >= 3 and counts.get((r["pos"], _norm(r["text"])), 0) >= max(3, n / 2)
+            if repeated or _PAGE_NUMBER.match(r["text"]) or (r["narrow"] and r["small"]):
+                drop.update(id(b) for b in r["boxes"])
+        out.append(drop)
+    return out
+
+
+def text_layer(pdf: str | Path, drop_furniture: bool = True) -> list[str]:
+    """Return the text layer of every page, in reading order.
+
+    Running headers, footers and page numbers are left out unless
+    ``drop_furniture`` is false, since an engine that drops them is right.
+    """
     doc = pdfium.PdfDocument(str(pdf))
     try:
         pages = []
         for page in doc:
             tp = page.get_textpage()
             visible = page.get_bbox()  # the area a viewer shows (crop box)
-            pages.append("\n".join(b.text for b in reading_order(_boxes(tp, visible))))
+            pages.append((_boxes(tp, visible), visible))
             tp.close()
             page.close()
-        return pages
     finally:
         doc.close()
+    drops = _furniture(pages) if drop_furniture else [set()] * len(pages)
+    return ["\n".join(b.text for b in reading_order([b for b in boxes if id(b) not in drop]))
+            for (boxes, _), drop in zip(pages, drops)]
 
 
 def _bounds(obj) -> tuple[float, float, float, float]:
