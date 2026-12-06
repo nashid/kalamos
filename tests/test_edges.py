@@ -111,12 +111,16 @@ def test_external_engines_never_get_telemetry_or_remote_flags(tmp_path, one_colu
     log = tmp_path / "env.txt"
     body = '''
     import os, sys, pathlib
-    pathlib.Path(%r).write_text(os.environ.get("MINERU_TELEMETRY_DISABLED", "") + "|" + " ".join(sys.argv))
+    pathlib.Path(%r).write_text("|".join([os.environ.get("MINERU_TELEMETRY_DISABLED", ""),
+                                          os.environ.get("MINERU_MODEL_VLM_SERVER_URL", "unset"),
+                                          " ".join(sys.argv)]))
     ''' % str(log)
     monkeypatch.setenv("KALAMOS_MINERU", str(_program(tmp_path, "mineru-kit", body)))
+    monkeypatch.setenv("MINERU_MODEL_VLM_SERVER_URL", "https://vlm.example.com")
     convert(one_column, backends=["mineru"], pages=[1])
-    env, argv = log.read_text().split("|", 1)
+    env, server, argv = log.read_text().split("|", 2)
     assert env == "1" and "--remote" not in argv and "--api-key" not in argv
+    assert server == "", "a remote VLM server from the MinerU configuration must not be used"
 
 
 def test_an_empty_page_list_is_an_error_not_every_page(one_column):
